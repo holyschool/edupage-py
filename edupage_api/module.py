@@ -64,7 +64,7 @@ class ModuleHelper:
 
     @staticmethod
     def urlencode(string: str) -> str:
-        return urllib.parse.quote(string)
+        return urllib.parse.quote(str(string))
 
     @staticmethod
     def encode_form_data(data: dict) -> str:

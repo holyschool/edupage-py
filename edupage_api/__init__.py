@@ -25,6 +25,16 @@ from edupage_api.people import (
     EduTeacher,
     People,
 )
+from edupage_api.plans import (
+    CoursePlan,
+    CurriculumPlan,
+    PlanChapter,
+    PlanMaterial,
+    PlanMaterialFile,
+    PlanMaterialType,
+    PlanTopic,
+    Plans,
+)
 from edupage_api.ringing import RingingTime, RingingTimes
 from edupage_api.subjects import Subject, Subjects
 from edupage_api.substitution import Substitution, TimetableChange
@@ -153,6 +163,89 @@ class Edupage(EdupageModule):
         """
 
         return Subjects(self).get_subjects()
+
+    def get_plans(self) -> list[CoursePlan] | None:
+        """Get all subject plans (curricula) available to the logged-in user.
+
+        Returns:
+            Optional[list[CoursePlan]]: List of `CoursePlan`s, or `None` when
+            EduPage returns no course list.
+        """
+
+        return Plans(self).get_plans()
+
+    def get_plan(
+        self, plan_id: int | str, include_materials: bool = False
+    ) -> CurriculumPlan | None:
+        """Get the topic tree of a subject plan, including taught flags.
+
+        Args:
+            plan_id (Union[int, str]): The `plan_id` of a `CoursePlan`.
+            include_materials (bool, optional): Also fetch the materials attached
+                to each topic and store them in `PlanTopic.materials`.
+                Defaults to `False`.
+
+        Returns:
+            Optional[CurriculumPlan]: The plan's topics and chapters, or `None`
+            when the plan could not be read.
+        """
+
+        return Plans(self).get_plan(plan_id, include_materials)
+
+    def get_plan_materials(self, plan_id: int | str) -> list[PlanMaterial] | None:
+        """Get tests, presentations and other materials attached to a plan.
+
+        Args:
+            plan_id (Union[int, str]): The `plan_id` of a `CoursePlan`.
+
+        Returns:
+            Optional[list[PlanMaterial]]: Materials linked to the plan's topics,
+            or `None` when EduPage returns no material list.
+        """
+
+        return Plans(self).get_plan_materials(plan_id)
+
+    def get_material(self, test_id: int | str) -> dict | None:
+        """Get the raw data of a material (test or presentation).
+
+        Args:
+            test_id (Union[int, str]): The material's object id, usually
+                `PlanMaterial.object_id`.
+
+        Returns:
+            Optional[dict]: The unparsed `materialData` returned by EduPage,
+            including `cardsData` widget JSON, or `None` when it is unavailable.
+        """
+
+        return Plans(self).get_material(test_id)
+
+    def get_material_files(
+        self, test_id: int | str
+    ) -> list[PlanMaterialFile] | None:
+        """Get files (usually a presentation ``.pptx``) attached to a material.
+
+        Args:
+            test_id (Union[int, str]): The material's object id, usually
+                `PlanMaterial.object_id`.
+
+        Returns:
+            Optional[list[PlanMaterialFile]]: Files embedded in the material's
+            cards, or `None` when the material is unavailable.
+        """
+
+        return Plans(self).get_material_files(test_id)
+
+    def download_material_file(self, src: str) -> bytes:
+        """Download a material file returned by `get_material_files`.
+
+        Args:
+            src (str): The file's `src` path.
+
+        Returns:
+            bytes: The raw file contents.
+        """
+
+        return Plans(self).download_material_file(src)
 
     def send_message(
         self, recipients: list[EduAccount] | EduAccount, body: str
