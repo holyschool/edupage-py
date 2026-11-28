@@ -3,6 +3,7 @@ from typing import Optional, Union
 
 from edupage_api.dbi import DbiHelper
 from edupage_api.module import Module, ModuleHelper
+from edupage_api.utils import MatchUtil
 
 
 @dataclass
@@ -50,3 +51,25 @@ class Classrooms(Module):
             ),
             None,
         )
+
+    @ModuleHelper.logged_in
+    def get_classroom_by_name(self, name: str) -> Classroom | None:
+        """Find a classroom by its full name, short name or number."""
+
+        return MatchUtil.best_match(
+            self.get_classrooms() or [], name, ("name", "short")
+        )
+
+    @ModuleHelper.logged_in
+    def find_classroom(self, classroom: Classroom | int | str) -> Classroom | None:
+        """Resolve a classroom object, id, short name or full name."""
+
+        if isinstance(classroom, Classroom):
+            return classroom
+
+        if isinstance(classroom, int) or (
+            isinstance(classroom, str) and classroom.strip().isdigit()
+        ):
+            return self.get_classroom(classroom)
+
+        return self.get_classroom_by_name(classroom)

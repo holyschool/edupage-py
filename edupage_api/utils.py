@@ -1,4 +1,5 @@
 import json
+import unicodedata
 import urllib.parse
 
 
@@ -84,6 +85,75 @@ class IdUtil:
             subject = None
 
         return subject
+
+
+class MatchUtil:
+    """Case- and diacritic-insensitive lookup helper."""
+
+    @staticmethod
+    def normalize(value) -> str:
+        if value is None:
+            return ""
+
+        text = unicodedata.normalize("NFKD", str(value))
+        text = "".join(
+            character for character in text if not unicodedata.combining(character)
+        )
+        return " ".join(text.casefold().split())
+
+    @staticmethod
+    def best_match(items, query, attributes):
+        """Return the item whose ``attributes`` best match ``query``.
+
+        Matching prefers an exact (normalized) match, then a value containing
+        the query or being contained in it, then all query words appearing in
+        the value. ``None`` is returned when nothing matches.
+        """
+
+        needle = MatchUtil.normalize(query)
+        if not needle:
+            return None
+
+        candidates = list(items)
+
+        def values(item):
+            for attribute in attributes:
+                yield MatchUtil.normalize(getattr(item, attribute, None))
+
+        for item in candidates:
+            if any(value == needle for value in values(item)):
+                return item
+
+        # Partial matches: prefer the shortest matching value, so that
+        # "Jan Novák" beats "Mgr. Jan Novák" only when both match equally.
+        best = None
+        best_score = None
+        for item in candidates:
+            for value in values(item):
+                if not value:
+                    continue
+
+                if needle in value or (len(value) >= 3 and value in needle):
+                    if best_score is None or len(value) < best_score:
+                        best, best_score = item, len(value)
+
+        if best is not None:
+            return best
+
+        words = [word for word in needle.split() if len(word) >= 2]
+        if words:
+            best = None
+            best_score = None
+            for item in candidates:
+                for value in values(item):
+                    if value and all(word in value for word in words):
+                        if best_score is None or len(value) < best_score:
+                            best, best_score = item, len(value)
+
+            if best is not None:
+                return best
+
+        return None
 
 
 class RequestUtil:

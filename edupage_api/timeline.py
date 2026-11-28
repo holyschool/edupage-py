@@ -21,6 +21,7 @@ class EventType(str, Enum):
     CHAT = "chat"
     POLL = "anketa"
     NEWS = "news"
+    NOTICEBOARD = "nastenka"
     GENERIC_NOTIFICATION = "genotif"
     TEACHER_CONSULTATION = "konzultaciemsg"
     LIBRARY = "library"
@@ -34,6 +35,8 @@ class EventType(str, Enum):
     PAPER = "rexam"
     PROJECT_EXAM = "pexam"
     SHORT_EXAM = "sexam"
+    TEST = "test"
+    ETEST = "etest"
     TESTING = "testing"
     TEST_ME_MODULE = "testme"
 
@@ -99,6 +102,8 @@ class EventType(str, Enum):
     # Absence
     EXCUSED_LESSON = "ospravedlnenka"
     EXCUSED_LESSON_REMINDER = "ospravedlnenka_reminder"
+    ABSENCE_NOTE = "absence_note"
+    LATE = "zameskane"
     REPRESENTATION = "representation"
     STUDENT_ABSENT = "student_absent"
 
@@ -187,6 +192,10 @@ class TimelineEvent:
     # Meaning depends on `event_type`, e.g. the deadline day for EventType.HOMEWORK.
     event_time: datetime | None = None
 
+    # Raw `typ` value as sent by EduPage. Kept because some event types (e.g.
+    # `test`, `absence_note`, `zameskane`) are not mapped to an EventType.
+    raw_type: str | None = None
+
 
 class TimelineEvents(Module):
     def __parse_items(
@@ -204,7 +213,16 @@ class TimelineEvents(Module):
                 continue
 
             event_id = int(event_id_str)
-            event_data = json.loads(event.get("data"))
+            raw_data = event.get("data")
+            if isinstance(raw_data, dict):
+                event_data = raw_data
+            elif isinstance(raw_data, str) and raw_data.strip():
+                try:
+                    event_data = json.loads(raw_data)
+                except (TypeError, ValueError):
+                    event_data = {}
+            else:
+                event_data = {}
 
             event_type_str = event.get("typ")
             if not event_id_str:
@@ -238,15 +256,14 @@ class TimelineEvents(Module):
 
             # todo: add support for "*"
             recipient_name = event.get("user_meno")
-            recipient_data = DbiHelper(self.edupage).fetch_person_data_by_name(
-                recipient_name
-            )
-
-            if recipient_name in ["*", "Celá škola"]:
+            if recipient_name in ["*", "Celá škola"] or recipient_name is None:
                 recipient = "*"
-            elif type(recipient_name) == str:
+            elif isinstance(recipient_name, str):
                 recipient = recipient_name
             else:
+                recipient_data = DbiHelper(self.edupage).fetch_person_data_by_name(
+                    recipient_name
+                )
                 ModuleHelper.assert_none(recipient_data)
 
                 recipient = EduAccount.parse(
@@ -255,21 +272,20 @@ class TimelineEvents(Module):
 
             # todo: add support for "*"
             author_name = event.get("vlastnik_meno")
-            author_data = DbiHelper(self.edupage).fetch_person_data_by_name(author_name)
-
-            if author_name == "*":
+            if author_name == "*" or author_name is None:
                 author = "*"
-            elif type(author_name) == str:
+            elif isinstance(author_name, str):
                 author = author_name
             else:
+                author_data = DbiHelper(self.edupage).fetch_person_data_by_name(
+                    author_name
+                )
                 ModuleHelper.assert_none(author_data)
                 author = EduAccount.parse(
                     author_data, author_data.get("id"), self.edupage
                 )
 
-            additional_data = event.get("data")
-            if additional_data and type(additional_data) == str:
-                additional_data = json.loads(additional_data)
+            additional_data = event_data
 
             # Parse user-specific state from userProps
             props = user_props.get(event_id_str, {})
@@ -349,6 +365,7 @@ class TimelineEvents(Module):
                 other_id=other_id,
                 response_to=response_to,
                 event_time=event_time,
+                raw_type=event_type_str,
             )
             output.append(event)
 
@@ -363,13 +380,27 @@ class TimelineEvents(Module):
 
     @ModuleHelper.logged_in
     def get_notifications_history(self, date_from: date):
+        return self.__fetch_history(date_from, filter_tab="messages")
+
+    @ModuleHelper.logged_in
+    def get_timeline_history(self, date_from: date):
+        """Get the full timeline history, including homework and other event types.
+
+        Unlike :meth:`get_notifications_history`, this does not restrict the
+        response to messages. It is the source used by the homework, exam,
+        attendance, payment and lost-and-found helpers.
+        """
+
+        return self.__fetch_history(date_from, filter_tab=None)
+
+    def __fetch_history(self, date_from: date, filter_tab: str | None):
         request_url = f"https://{self.edupage.subdomain}.edupage.org/timeline/"
         params = [
             ("module", "todo"),
-            ("filterTab", ""),
             ("akcia", "getData"),
-            ("filterTab", "messages"),
         ]
+        if filter_tab is not None:
+            params.append(("filterTab", filter_tab))
 
         response = self.edupage.session.post(
             request_url,

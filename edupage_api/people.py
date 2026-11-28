@@ -9,6 +9,7 @@ from typing import Optional, Union
 
 from edupage_api.dbi import DbiHelper
 from edupage_api.module import EdupageModule, Module, ModuleHelper
+from edupage_api.utils import MatchUtil
 
 
 class Gender(str, Enum):
@@ -245,6 +246,50 @@ class People(Module):
             ),
             None,
         )
+
+    @ModuleHelper.logged_in
+    def get_teacher_by_name(self, name: str) -> EduTeacher | None:
+        """Find a teacher by full or partial name.
+
+        Matching ignores case, accents and extra whitespace, so both
+        ``"Nováková"`` and ``"novakova"`` find *Mgr. Anna Nováková*.
+        """
+
+        return MatchUtil.best_match(self.get_teachers() or [], name, ("name",))
+
+    @ModuleHelper.logged_in
+    def get_student_by_name(self, name: str) -> EduStudent | None:
+        """Find a student of your class by full or partial name."""
+
+        return MatchUtil.best_match(self.get_students() or [], name, ("name",))
+
+    @ModuleHelper.logged_in
+    def find_teacher(self, teacher: EduTeacher | int | str) -> EduTeacher | None:
+        """Resolve a teacher object, teacher id or name to an `EduTeacher`."""
+
+        if isinstance(teacher, EduTeacher):
+            return teacher
+
+        if isinstance(teacher, int) or (
+            isinstance(teacher, str) and teacher.strip().isdigit()
+        ):
+            return self.get_teacher(teacher)
+
+        return self.get_teacher_by_name(teacher)
+
+    @ModuleHelper.logged_in
+    def find_student(self, student: EduStudent | int | str) -> EduStudent | None:
+        """Resolve a student object, student id or name to an `EduStudent`."""
+
+        if isinstance(student, EduStudent):
+            return student
+
+        if isinstance(student, int) or (
+            isinstance(student, str) and student.strip().isdigit()
+        ):
+            return self.get_student(student)
+
+        return self.get_student_by_name(student)
 
     @ModuleHelper.logged_in
     def get_teachers(self) -> list | None:

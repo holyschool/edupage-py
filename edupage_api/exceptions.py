@@ -38,6 +38,14 @@ class InvalidTeacherException(Exception):
     pass
 
 
+class InvalidClassroomException(Exception):
+    pass
+
+
+class InvalidClassException(Exception):
+    pass
+
+
 class RequestError(Exception):
     pass
 

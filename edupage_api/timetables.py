@@ -6,6 +6,9 @@ from edupage_api.classes import Class, Classes
 from edupage_api.classrooms import Classroom, Classrooms
 from edupage_api.exceptions import (
     InsufficientPermissionsException,
+    InvalidClassException,
+    InvalidClassroomException,
+    InvalidTeacherException,
     MissingDataException,
     RequestError,
     UnknownServerError,
@@ -132,11 +135,10 @@ class Timetables(Module):
         timetable_data = json.loads(timetable_data)
 
         timetable_data_response = timetable_data.get("r")
-        timetable_data_error = timetable_data_response.get("error")
-
         if timetable_data_response is None:
             raise MissingDataException("The server returned an incorrect response.")
 
+        timetable_data_error = timetable_data_response.get("error")
         if timetable_data_error is not None:
             raise RequestError(
                 f"Edupage returned an error response: {timetable_data_error}"
@@ -217,6 +219,10 @@ class Timetables(Module):
             )
 
             duration = lesson.get("durationperiods", 1)
+            try:
+                duration = int(duration)
+            except (TypeError, ValueError):
+                duration = 1
 
             subject_id = lesson.get("subjectid")
             subject = Subjects(self.edupage).get_subject(subject_id)
@@ -324,15 +330,129 @@ class Timetables(Module):
             Classroom: ("classrooms", "classroom_id"),
         }
 
-        table, target_id_attr = lookup.get(type(target))
+        target_type = type(target)
+        if target_type not in lookup:
+            raise MissingDataException(
+                "Timetables are available for teachers, students, classes "
+                "and classrooms only."
+            )
+
+        table, target_id_attr = lookup[target_type]
         target_id = getattr(target, target_id_attr)
 
         try:
             timetable_data = self.__get_timetable_data(target_id, table, date)
-        except RequestError as e:
-            if "insuficient" in str(e).lower():
-                raise InsufficientPermissionsException(f"Missing permissions: {str(e)}")
-        except Exception as e:
-            raise UnknownServerError(f"There was an unknown error: {str(e)}")
+        except RequestError as error:
+            if "insuficient" in str(error).lower() or "insufficient" in str(
+                error
+            ).lower():
+                raise InsufficientPermissionsException(
+                    f"Missing permissions: {error}"
+                ) from error
+            raise
+        except MissingDataException:
+            raise
+        except Exception as error:
+            raise UnknownServerError(
+                f"There was an unknown error: {error}"
+            ) from error
+
+        # EduPage answers with an empty list for a day without lessons.
+        if timetable_data is None:
+            return None
 
         return self.__parse_timetable(timetable_data)
+
+    # Convenience lookups: accept the object, its id or its name.
+
+    def __resolve_teacher(self, teacher: EduTeacher | int | str) -> EduTeacher:
+        resolved = People(self.edupage).find_teacher(teacher)
+        if resolved is None:
+            raise InvalidTeacherException(f"Teacher not found: {teacher!r}")
+        return resolved
+
+    def __resolve_student(self, student: EduStudent | int | str) -> EduStudent:
+        resolved = People(self.edupage).find_student(student)
+        if resolved is None:
+            raise MissingDataException(f"Student not found: {student!r}")
+        return resolved
+
+    def __resolve_class(self, edu_class: Class | int | str) -> Class:
+        resolved = Classes(self.edupage).find_class(edu_class)
+        if resolved is None:
+            raise InvalidClassException(f"Class not found: {edu_class!r}")
+        return resolved
+
+    def __resolve_classroom(self, classroom: Classroom | int | str) -> Classroom:
+        resolved = Classrooms(self.edupage).find_classroom(classroom)
+        if resolved is None:
+            raise InvalidClassroomException(f"Classroom not found: {classroom!r}")
+        return resolved
+
+    @ModuleHelper.logged_in
+    def get_teacher_timetable(
+        self, teacher: EduTeacher | int | str, date: date
+    ) -> Timetable | None:
+        """Get the timetable of a teacher.
+
+        Args:
+            teacher (Union[EduTeacher, int, str]): An `EduTeacher`, a teacher
+                id, or a full/partial name (accents and case are ignored).
+            date (datetime.date): The requested day.
+
+        Returns:
+            Optional[Timetable]: The teacher's timetable for `date`.
+        """
+
+        return self.get_timetable(self.__resolve_teacher(teacher), date)
+
+    @ModuleHelper.logged_in
+    def get_classroom_timetable(
+        self, classroom: Classroom | int | str, date: date
+    ) -> Timetable | None:
+        """Get the timetable of a classroom/room.
+
+        Args:
+            classroom (Union[Classroom, int, str]): A `Classroom`, a classroom
+                id, its short number (``"104"``) or its full name.
+            date (datetime.date): The requested day.
+
+        Returns:
+            Optional[Timetable]: The room's timetable for `date`.
+        """
+
+        return self.get_timetable(self.__resolve_classroom(classroom), date)
+
+    @ModuleHelper.logged_in
+    def get_class_timetable(
+        self, edu_class: Class | int | str, date: date
+    ) -> Timetable | None:
+        """Get the timetable of a whole class.
+
+        Args:
+            edu_class (Union[Class, int, str]): A `Class`, a class id, its
+                full name or its short name.
+            date (datetime.date): The requested day.
+
+        Returns:
+            Optional[Timetable]: The class's timetable for `date`.
+        """
+
+        return self.get_timetable(self.__resolve_class(edu_class), date)
+
+    @ModuleHelper.logged_in
+    def get_student_timetable(
+        self, student: EduStudent | int | str, date: date
+    ) -> Timetable | None:
+        """Get the timetable of a student of your class.
+
+        Args:
+            student (Union[EduStudent, int, str]): An `EduStudent`, a student
+                id, or a full/partial name.
+            date (datetime.date): The requested day.
+
+        Returns:
+            Optional[Timetable]: The student's timetable for `date`.
+        """
+
+        return self.get_timetable(self.__resolve_student(student), date)
